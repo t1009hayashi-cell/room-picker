@@ -96,7 +96,14 @@ const STATUS_FILTERS = [
       String(ctx.state.comments?.[ctx.itemCode] ?? '').trim() === '' && !ctx.postedIndex.has(ctx.itemCode),
   },
 ];
-let statusId = 'all';
+/**
+ * 既定は「未投稿のみ」。
+ *
+ * **一度投稿した商品は、翌日以降もランキングに載り続けるので候補に出続ける。**
+ * 投稿を重ねるほど一覧がそれで埋まり、まだ投稿していない商品が出てこなくなる。
+ * 既定で隠し、何件隠したかは必ず画面に出す（黙って減らさない）。
+ */
+let statusId = 'unposted';
 
 /** ジャンルでの絞り込み。'all' はすべて */
 let genreFilter = 'all';
@@ -136,7 +143,7 @@ function genreChoices(items) {
  * プールを分けて交互に取り出す。他の並び順は指定どおりの単純なソートのままにする
  * （「割引率順」を価格帯で崩すと、何を見ているのか分からなくなるため）。
  */
-function sortItems(items, reachRatio) {
+function sortItems(items, reachRatio, postedIndex) {
   const sort = SORTS.find((s) => s.id === sortId) ?? SORTS[0];
   const tieBreak = (a, b) => b.hotScore - a.hotScore || a.itemCode.localeCompare(b.itemCode);
 
@@ -145,13 +152,32 @@ function sortItems(items, reachRatio) {
   const manual = items.filter((i) => i.source === 'manual');
   const rest = items.filter((i) => i.source !== 'manual');
 
+  /*
+   * 投稿済みの商品は**末尾に回す。**
+   *
+   * ランキングに載り続けるかぎり候補に出続けるため、投稿を重ねるほど
+   * 上位がそれで埋まり、まだ投稿していない商品が出てこなくなる。
+   * 「すべて」を選んだときも、見たいのは先に未投稿のほう。
+   * 消すのではなく順番を下げるだけなので、探せば見つかる。
+   */
+  const fresh = rest.filter((i) => !postedIndex.has(i.itemCode));
+  const done = rest.filter((i) => postedIndex.has(i.itemCode));
+
   // 元の配列はカタログが持っているものなので壊さない
-  const sorted = [...rest].sort((a, b) => sort.compare(a, b) || tieBreak(a, b));
+  const sortBoth = (list) => [...list].sort((a, b) => sort.compare(a, b) || tieBreak(a, b));
+  const doneSorted = sortBoth(done);
+
   if (sortId !== 'deal') {
-    return { items: [...manual, ...sorted], reachShort: false, reachCount: 0, revenueCount: 0 };
+    return {
+      items: [...manual, ...sortBoth(fresh), ...doneSorted],
+      reachShort: false,
+      reachCount: 0,
+      revenueCount: 0,
+    };
   }
-  const pooled = buildPools(sorted, { reachRatio });
-  return { ...pooled, items: [...manual, ...pooled.items] };
+  // 価格帯の配分は未投稿のぶんで決める。投稿済みを混ぜると比率が崩れる
+  const pooled = buildPools(sortBoth(fresh), { reachRatio });
+  return { ...pooled, items: [...manual, ...pooled.items, ...doneSorted] };
 }
 
 /**
@@ -204,6 +230,7 @@ export async function renderDayList(root, dateKey) {
   const pooled = sortItems(
     applyGenre(applyStatus(applyChips(dayItems, activeChips), state, dateKey, postedIndex)),
     state.settings.reachRatio,
+    postedIndex,
   );
   const items = pooled.items;
 
@@ -219,6 +246,15 @@ export async function renderDayList(root, dateKey) {
   if (focusIndex >= visibleCount) {
     visibleCount = Math.ceil((focusIndex + 1) / PAGE_SIZE) * PAGE_SIZE;
   }
+
+  /*
+   * 「未投稿のみ」で隠した件数。
+   * 候補が急に減ったように見えると不安なので、隠した事実と戻し方を必ず見せる。
+   */
+  const hiddenPosted =
+    statusId === 'unposted'
+      ? dayItems.filter((item) => postedIndex.has(item.itemCode)).length
+      : 0;
 
   const reservedCount = dayItems.filter((item) => state.reserved[store.dayItemKey(dateKey, item.itemCode)]).length;
   const otherDayPostedCount = dayItems.filter(
@@ -261,6 +297,12 @@ export async function renderDayList(root, dateKey) {
     ${
       otherDayPostedCount > 0 && statusId !== 'posted'
         ? `<p class="small muted">この日の候補のうち <strong>${otherDayPostedCount}件</strong> は別の日にすでに投稿しています。「表示: 未投稿のみ」にすると隠せます。</p>`
+        : ''
+    }
+    ${
+      hiddenPosted > 0
+        ? `<p class="small muted">投稿済みの <strong>${hiddenPosted}件</strong> を隠しています。
+            <button class="btn btn--ghost small" data-action="show-all-status">すべて表示</button></p>`
         : ''
     }
     ${
@@ -1280,6 +1322,11 @@ function bind(root, dateKey) {
       toast(el.checked ? '「スーパーにない」に該当としました' : '「スーパーにない」を外しました');
       renderDayList(root, dateKey);
     });
+  });
+
+  root.querySelector('[data-action="show-all-status"]')?.addEventListener('click', () => {
+    statusId = 'all';
+    renderDayList(root, dateKey);
   });
 
   root.querySelector('[data-action="focus-clear-filters"]')?.addEventListener('click', () => {

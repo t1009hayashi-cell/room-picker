@@ -33,7 +33,8 @@
 // v25: 下書き・予約の一覧を追加（2026-09-24）
 // v26: 未記入のみの絞り込みと、投稿予定日モードでの除外品表示（2026-10-22）
 // v27: 「さらに表示」で増えたぶんの先頭に送る（2026-10-26）
-const SHELL_VERSION = 'v27';
+// v28: 投稿済みが候補を占めないようにした（2026-12-01）
+const SHELL_VERSION = 'v28';
 const DATA_VERSION = 'v1';
 const SHELL_CACHE = `room-shell-${SHELL_VERSION}`;
 const DATA_CACHE = `room-data-${DATA_VERSION}`;

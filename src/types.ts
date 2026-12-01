@@ -303,6 +303,15 @@ export interface ScoringConfig {
       minRankChange: number;
     };
   };
+  /** 選定基準の判定。**除外条件（filters）とは別の水準にする** */
+  criteria: {
+    wellRated: {
+      minReviewAverage: number;
+      minReviewCount: number;
+      /** 件数そのものが権威として働く水準。評価が少し低くても該当とする */
+      standoutReviewCount: number;
+    };
+  };
   point: {
     weakMin: number;
     strongMin: number;

@@ -104,9 +104,19 @@ export function judgeNotInSupermarket(
   return { matched: true, reason: hits.join('・'), confidence: '推定' };
 }
 
-/** 「評価が高い」。レビュー件数は「サクラでない」ことの担保、実質の判定は評価で行う */
+/**
+ * 「評価が高い」。
+ *
+ * **除外条件とは別の水準で判定する。**
+ * 以前は `filters` の値（レビュー200件・評価4.3）をそのまま使っていたため、
+ * 除外を通過した商品は**全部が該当**し（実測100%）、選別として働いていなかった。
+ * 同じ条件を2回使っていただけで、「どの基準で選んだか」の記録にならない。
+ *
+ * 除外条件の役割は「サクラでないことの担保」。こちらの役割は「本当に評判がよいか」。
+ * 水準は `config/scoring.json` の `criteria.wellRated` で調整する。
+ */
 export function judgeWellRated(item: CriteriaInput, scoring: ScoringConfig): CriterionResult {
-  const f = scoring.filters;
+  const w = scoring.criteria.wellRated;
   const fmt = (n: number) => n.toLocaleString('en-US');
 
   if (item.newcomerExempt) {
@@ -117,8 +127,18 @@ export function judgeWellRated(item: CriteriaInput, scoring: ScoringConfig): Cri
       confidence: '確定',
     };
   }
-  if (item.reviewCount < f.minReviewCount) return unmatched;
-  if (item.reviewAverage < f.minReviewAverage) return unmatched;
+
+  // 件数そのものが権威として働く水準。評価が少し低くても該当とする
+  if (item.reviewCount >= w.standoutReviewCount) {
+    return {
+      matched: true,
+      reason: `レビュー${fmt(item.reviewCount)}件・評価${item.reviewAverage}（件数が突出）`,
+      confidence: '確定',
+    };
+  }
+
+  if (item.reviewCount < w.minReviewCount) return unmatched;
+  if (item.reviewAverage < w.minReviewAverage) return unmatched;
   return {
     matched: true,
     reason: `レビュー${fmt(item.reviewCount)}件・評価${item.reviewAverage}`,

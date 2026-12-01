@@ -97,17 +97,42 @@ describe('「スーパーにない」の半自動判定（追加要件v1.3 4章�
 });
 
 describe('「評価が高い」', () => {
-  it('件数と評価の両方を満たすと該当', async () => {
+  it('除外条件とは別の水準で判定する', async () => {
     const { scoring } = await config();
-    const r = judgeWellRated(item(), scoring);
+    // 除外条件（レビュー200件・評価4.3）をそのまま使うと、
+    // 条件通過した商品が全部該当して選別にならない（実測100%だった）
+    const f = scoring.filters;
+    const w = scoring.criteria.wellRated;
+    assert.ok(w.minReviewAverage > f.minReviewAverage, '評価の水準が除外条件と同じ');
+    assert.ok(w.minReviewCount > f.minReviewCount, '件数の水準が除外条件と同じ');
+  });
+
+  it('除外は通るが選定基準には届かない商品は該当しない', async () => {
+    const { scoring } = await config();
+    // レビュー1,981件・評価4.52。除外条件は通るが「評価が高い」とは言わない
+    assert.equal(judgeWellRated(item(), scoring).matched, false);
+  });
+
+  it('水準を満たせば該当する', async () => {
+    const { scoring } = await config();
+    const w = scoring.criteria.wellRated;
+    const r = judgeWellRated(item({ reviewCount: w.minReviewCount, reviewAverage: w.minReviewAverage }), scoring);
     assert.equal(r.matched, true);
     assert.equal(r.confidence, '確定');
-    assert.ok(r.reason?.includes('4.52'));
+  });
+
+  it('件数が突出していれば評価が少し低くても該当する', async () => {
+    const { scoring } = await config();
+    const w = scoring.criteria.wellRated;
+    // 1万件超はそれ自体が権威として働く（プロンプトも本文への記載を認めている水準）
+    const r = judgeWellRated(item({ reviewCount: w.standoutReviewCount, reviewAverage: 4.4 }), scoring);
+    assert.equal(r.matched, true);
+    assert.ok(r.reason?.includes('突出'));
   });
 
   it('件数が多くても評価が低ければ該当しない', async () => {
     const { scoring } = await config();
-    assert.equal(judgeWellRated(item({ reviewAverage: 4.1 }), scoring).matched, false);
+    assert.equal(judgeWellRated(item({ reviewCount: 2000, reviewAverage: 4.1 }), scoring).matched, false);
   });
 
   it('新着ブーストは評価条件を免除する', async () => {
@@ -143,14 +168,14 @@ describe('「今だけ安い」', () => {
 });
 
 describe('選定基準のまとめ（追加要件v1.3 3.2）', () => {
-  it('該当した基準だけを matchedCriteria に並べる', async () => {
+  it('該当した基準だけを matchedCriteria に並べる（レビュー1,981件・評価4.52は選定基準に届かない）', async () => {
     const { scoring } = await config();
     const out = judgeCriteria(
       item({ itemName: '骨取りサバ 2kg', discount: { ...noDiscount, discountRate: 50 } }),
       scoring,
       await rules(),
     );
-    assert.deepEqual(out.matchedCriteria, ['スーパーにない', '評価が高い', '今だけ安い']);
+    assert.deepEqual(out.matchedCriteria, ['スーパーにない', '今だけ安い']);
     assert.equal(out.priceTier, 'revenue');
   });
 
